@@ -4,13 +4,14 @@ These run the real ASGI stack through the shared `client` fixture.
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
+from basic_memory import db
 from basic_memory.mcp.server import mcp
 from basic_memory.mcp.tools import bm_context, bm_read, bm_write
 from basic_memory.mcp.tools.context import (
@@ -60,6 +61,34 @@ async def test_json_by_default_with_related_notes(client, test_project):
     assert result["primary_result"]["title"] == "Node A"
     related_titles = {row.get("title") for row in result["related_results"]}
     assert "Node B" in related_titles
+
+
+@pytest.mark.asyncio
+async def test_old_notes_keep_their_links_without_since(
+    client, test_project, entity_repository, session_maker
+):
+    """A note and its links stay in the graph however long ago the note was indexed."""
+    await _seed(test_project.name)
+
+    # Date every note two months back, as if the notes were indexed long ago.
+    indexed_at = datetime.now(UTC) - timedelta(days=60)
+
+    async with db.scoped_session(session_maker) as session:
+        for entity in await entity_repository.find_all(session):
+            await entity_repository.update(session, entity.id, {"created_at": indexed_at})
+
+    graph = await context_json(identifier="graph/node-a", project=test_project.name)
+    windowed = await context_json(identifier="graph/node-a", since="7d", project=test_project.name)
+
+    (result,) = graph["results"]
+    assert result["primary_result"]["title"] == "Node A"
+    assert "Node B" in {row.get("title") for row in result["related_results"]}
+
+    # A window that the caller asks for still applies.
+    windowed_titles = {
+        row.get("title") for item in windowed["results"] for row in item["related_results"]
+    }
+    assert "Node B" not in windowed_titles
 
 
 @pytest.mark.asyncio
@@ -189,7 +218,8 @@ async def test_basic_context_fields(client, test_graph, test_project):
     meta = result["metadata"]
     assert meta["uri"] == f"{test_project.name}/test/root"
     assert meta["depth"] == 1
-    assert meta["timeframe"] is not None
+    # bm_context has no date window unless the caller asks for one.
+    assert meta["timeframe"] is None
     assert meta["primary_count"] == 1
     # COMPAT(v0.18): generated_at and total_results restored for old clients
     assert "generated_at" in meta

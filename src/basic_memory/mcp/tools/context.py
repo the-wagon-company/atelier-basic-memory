@@ -17,7 +17,13 @@ from basic_memory.mcp.note_targets import open_project_target
 from basic_memory.mcp.project_context_identifiers import canonical_memory_path_for_active_route
 from basic_memory.mcp.server import mcp
 from basic_memory.mcp.refusals import refusal
-from basic_memory.mcp.tool_params import OutputFormat, Page, Pagination, ProjectParam, Since
+from basic_memory.mcp.tool_params import (
+    OptionalSince,
+    OutputFormat,
+    Page,
+    Pagination,
+    ProjectParam,
+)
 from basic_memory.mcp.workspace_project_index import get_cached_active_workspace
 from basic_memory.schemas.memory import (
     MAX_CONTEXT_DEPTH,
@@ -181,7 +187,7 @@ def _format_context_markdown(graph: GraphContext, project: str, *, compact: bool
         "Follow the Basic Memory knowledge graph from a note: the note, its observations, "
         "and the notes its relations reach, up to `depth` hops (1-5). `identifier` is a "
         "path, permalink, memory:// URL, or a pattern such as 'specs/*'. `since` limits "
-        "related results to recent changes. `compact` returns the graph without note "
+        "results to notes created in that window. Without it, no date limit applies. `compact` returns the graph without note "
         "bodies; read chosen notes with bm_read."
     ),
     tags={"navigation"},
@@ -208,7 +214,8 @@ async def bm_context(
     depth: Annotated[
         int, Field(ge=1, le=MAX_CONTEXT_DEPTH, description="Relation hops to follow (1-5).")
     ] = 1,
-    since: Since = "7d",
+    # No window by default, so a note does not drop out of the graph as it gets older.
+    since: OptionalSince = None,
     max_related: Annotated[
         int,
         Field(
